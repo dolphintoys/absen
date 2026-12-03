@@ -163,7 +163,7 @@
 <script>
 /* ============ KONFIGURASI ============ */
 // Tempel URL Web App Google Apps Script (berakhiran /exec) di sini:
-const API_URL = 'https://script.google.com/macros/s/AKfycbxrW3K_Gn9PsQI8PvL-Ievzkv12TtF5p_ORLNHoaFGahD-D3YWWvhYRw2OxMeAzM1c1/exec';
+const API_URL = 'GANTI_DENGAN_URL_WEB_APP_ANDA';
 
 /* ============ UTIL ============ */
 const $ = id => document.getElementById(id);
@@ -319,6 +319,7 @@ function setLoc(cls, main, sub){
 function insideRadius(){
   const lok = curLokasi();
   if (!pos || !lok) return false;
+  if (lok.bebasRadius) return true;   // mis. WFH: tanpa batas radius, GPS tetap dicatat
   return haversine(pos.lat, pos.lng, lok.lat, lok.lng) <= lok.radius;
 }
 
@@ -328,6 +329,7 @@ function renderLocation(){
   const accTxt = 'Akurasi GPS ± ' + Math.round(pos.acc) + ' m';
   if (!lok){ setLoc('warn', 'Lokasi cabang belum diatur', accTxt); return; }
   const namaCab = state.lokasiList.length > 1 ? lok.cabang + ' · ' : '';
+  if (lok.bebasRadius){ setLoc('ok', 'Mode ' + lok.cabang + ' (tanpa batas radius)', 'Lokasi GPS Anda tetap dicatat · ' + accTxt); return; }
   const d = Math.round(haversine(pos.lat, pos.lng, lok.lat, lok.lng));
   if (d <= lok.radius){
     setLoc('ok', 'Dalam radius absen', namaCab + d + ' m dari lokasi (maks ' + lok.radius + ' m) · ' + accTxt);
