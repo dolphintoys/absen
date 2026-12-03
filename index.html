@@ -100,6 +100,11 @@
         <button class="ghost small" id="locRetry">Segarkan</button>
       </div>
 
+      <div id="shiftBox" class="hidden">
+        <label for="shiftSel" style="margin-top:0">Shift</label>
+        <select id="shiftSel"></select>
+      </div>
+
       <div class="row btns">
         <button class="in" id="btnMasuk" disabled>Absen Masuk</button>
         <button class="out" id="btnPulang" disabled>Absen Pulang</button>
@@ -154,7 +159,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbxrW3K_Gn9PsQI8PvL-Ievz
 /* ============ UTIL ============ */
 const $ = id => document.getElementById(id);
 let session = null;        // {id, pin}
-let state = { lokasi: null, today: [] };
+let state = { lokasi: null, today: [], shifts: [] };
 let pos = null;            // {lat, lng, acc}
 let watchId = null;
 let busy = false;
@@ -246,7 +251,9 @@ function enterHome(data){
 function applyState(data){
   state.lokasi = data.lokasi;
   state.today = data.today || [];
+  state.shifts = data.shifts || [];
   renderToday();
+  renderShift();
   renderButtons();
   renderLocation();
 }
@@ -344,16 +351,27 @@ setInterval(() => {
 function has(jenis){ return state.today.some(r => r.jenis === jenis); }
 function hasIzin(){ return state.today.some(r => ['Sakit','Izin','Cuti','Dinas'].includes(r.jenis)); }
 
+function renderShift(){
+  const sel = $('shiftSel'), prev = sel.value;
+  $('shiftBox').classList.toggle('hidden', !(state.shifts.length && !has('Masuk') && !hasIzin()));
+  sel.textContent = '';
+  const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '— Pilih shift —'; sel.appendChild(o0);
+  state.shifts.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); });
+  if (state.shifts.indexOf(prev) >= 0) sel.value = prev;
+}
+$('shiftSel').addEventListener('change', () => renderButtons());
+
 function renderButtons(){
   const ok = insideRadius() && !busy;
-  $('btnMasuk').disabled = !(ok && !has('Masuk') && !hasIzin());
+  const shiftOk = !state.shifts.length || !!$('shiftSel').value;
+  $('btnMasuk').disabled = !(ok && shiftOk && !has('Masuk') && !hasIzin());
   $('btnPulang').disabled = !(ok && has('Masuk') && !has('Pulang') && !hasIzin());
   $('izinBtn').disabled = busy || state.today.length > 0;
 }
 
 function renderToday(){
   if (!state.today.length){ $('todayInfo').textContent = 'Belum ada catatan absensi hari ini.'; return; }
-  $('todayInfo').textContent = 'Hari ini: ' + state.today.map(r => r.jenis + ' ' + r.jam.slice(0,5)).join(' · ');
+  $('todayInfo').textContent = 'Hari ini: ' + state.today.map(r => r.jenis + (r.shift ? ' (' + r.shift + ')' : '') + ' ' + r.jam.slice(0,5)).join(' · ');
 }
 
 function currentPosition(){
@@ -463,7 +481,8 @@ async function doAbsen(jenis){
     const p = await currentPosition();
     pos = p; renderLocation();
     const res = await api({ action: 'absen', id: session.id, pin: session.pin, jenis,
-      lat: p.lat, lng: p.lng, acc: p.acc, foto });
+      lat: p.lat, lng: p.lng, acc: p.acc, foto,
+      shift: jenis === 'Masuk' ? $('shiftSel').value : '' });
     toast(res.pesan, 'ok');
     await refreshStatus();
     loadRiwayat();
@@ -506,7 +525,7 @@ async function loadRiwayat(){
     data.riwayat.forEach(r => {
       const li = document.createElement('li');
       const left = document.createElement('div');
-      const t = document.createElement('div'); t.style.fontWeight = '600'; t.textContent = r.jenis + ' · ' + r.jam.slice(0,5);
+      const t = document.createElement('div'); t.style.fontWeight = '600'; t.textContent = r.jenis + (r.shift ? ' (' + r.shift + ')' : '') + ' · ' + r.jam.slice(0,5);
       const s = document.createElement('div'); s.className = 'muted';
       s.textContent = r.tanggal + (r.jarak !== '' ? ' · ' + r.jarak + ' m' : '') + (r.keterangan ? ' · ' + r.keterangan : '');
       left.appendChild(t); left.appendChild(s);
