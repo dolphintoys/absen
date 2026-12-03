@@ -133,10 +133,10 @@
     <video id="camVideo" autoplay playsinline muted></video>
     <img id="camImg" class="hidden" alt="Hasil foto">
   </div>
-  <div class="hint" id="camHint">Posisikan wajah di dalam layar, lalu tekan tombol bulat.</div>
+  <div class="hint" id="camHint">Menyiapkan kamera…</div>
   <div class="bar" id="camLive">
     <button class="ghost" id="camCancel" type="button" style="background:#fff">Batal</button>
-    <button class="shutter" id="camShot" type="button" disabled aria-label="Ambil foto"></button>
+    <button id="camShot" type="button" disabled style="background:#16a34a;min-width:160px">Ambil Foto</button>
   </div>
   <div class="bar hidden" id="camReview">
     <button class="ghost" id="camRetake" type="button" style="background:#fff">Ulangi</button>
@@ -396,7 +396,7 @@ function ambilFoto(jenis){
     const setMode = review => {
       v.classList.toggle('hidden', review); img.classList.toggle('hidden', !review);
       $('camLive').classList.toggle('hidden', review); $('camReview').classList.toggle('hidden', !review);
-      $('camHint').textContent = review ? 'Periksa foto. Jika kurang jelas, tekan Ulangi.' : 'Posisikan wajah di dalam layar, lalu tekan tombol bulat.';
+      $('camHint').textContent = review ? 'Periksa foto. Jika kurang jelas, tekan Ulangi.' : 'Menyiapkan kamera…';
     };
 
     $('camTitle').textContent = 'Foto Absen ' + jenis;
@@ -418,7 +418,10 @@ function ambilFoto(jenis){
     }
 
     // aktifkan tombol setelah frame video benar-benar ada (hindari foto hitam)
-    const waitReady = () => { if (v.videoWidth > 0) $('camShot').disabled = false; else setTimeout(waitReady, 100); };
+    const waitReady = () => {
+      if (v.videoWidth > 0){ $('camShot').disabled = false; $('camHint').textContent = 'Posisikan wajah di dalam layar, lalu tekan Ambil Foto.'; }
+      else { $('camHint').textContent = 'Menyiapkan kamera…'; setTimeout(waitReady, 100); }
+    };
     waitReady();
 
     $('camShot').onclick = () => {
