@@ -100,6 +100,11 @@
         <button class="ghost small" id="locRetry">Segarkan</button>
       </div>
 
+      <div id="cabBox" class="hidden">
+        <label for="cabSel" style="margin-top:0">Lokasi absen</label>
+        <select id="cabSel"></select>
+      </div>
+
       <div id="shiftBox" class="hidden">
         <label for="shiftSel" style="margin-top:0">Shift</label>
         <select id="shiftSel"></select>
@@ -108,6 +113,10 @@
       <div class="row btns">
         <button class="in" id="btnMasuk" disabled>Absen Masuk</button>
         <button class="out" id="btnPulang" disabled>Absen Pulang</button>
+      </div>
+      <div id="pulangBox" class="hidden" style="margin-top:10px">
+        <label for="pulangKet" style="margin-top:0">Alasan absen Pulang di luar lokasi</label>
+        <textarea id="pulangKet" rows="2" maxlength="300" placeholder="Contoh: tugas luar kantor, meeting di klien"></textarea>
       </div>
       <div class="muted" id="todayInfo" style="margin-top:10px"></div>
     </div>
@@ -159,7 +168,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbxrW3K_Gn9PsQI8PvL-Ievz
 /* ============ UTIL ============ */
 const $ = id => document.getElementById(id);
 let session = null;        // {id, pin}
-let state = { lokasi: null, today: [], shifts: [] };
+let state = { lokasi: null, today: [], lokasiList: [] };
 let pos = null;            // {lat, lng, acc}
 let watchId = null;
 let busy = false;
@@ -251,7 +260,8 @@ function enterHome(data){
 function applyState(data){
   state.lokasi = data.lokasi;
   state.today = data.today || [];
-  state.shifts = data.shifts || [];
+  state.lokasiList = data.lokasiList || [];
+  renderCab();
   renderToday();
   renderShift();
   renderButtons();
@@ -307,20 +317,24 @@ function setLoc(cls, main, sub){
 }
 
 function insideRadius(){
-  if (!pos || !state.lokasi) return false;
-  return haversine(pos.lat, pos.lng, state.lokasi.lat, state.lokasi.lng) <= state.lokasi.radius;
+  const lok = curLokasi();
+  if (!pos || !lok) return false;
+  return haversine(pos.lat, pos.lng, lok.lat, lok.lng) <= lok.radius;
 }
 
 function renderLocation(){
   if (!pos){ return; }
-  const lok = state.lokasi;
+  const lok = curLokasi();
   const accTxt = 'Akurasi GPS ± ' + Math.round(pos.acc) + ' m';
   if (!lok){ setLoc('warn', 'Lokasi cabang belum diatur', accTxt); return; }
+  const namaCab = state.lokasiList.length > 1 ? lok.cabang + ' · ' : '';
   const d = Math.round(haversine(pos.lat, pos.lng, lok.lat, lok.lng));
   if (d <= lok.radius){
-    setLoc('ok', 'Dalam radius absen', d + ' m dari lokasi (maks ' + lok.radius + ' m) · ' + accTxt);
+    setLoc('ok', 'Dalam radius absen', namaCab + d + ' m dari lokasi (maks ' + lok.radius + ' m) · ' + accTxt);
   } else {
-    setLoc('bad', 'Di luar radius absen', d + ' m dari lokasi (maks ' + lok.radius + ' m) · ' + accTxt);
+    const bebas = lok.pulangBebas && has('Masuk') && !has('Pulang') && !hasIzin();
+    setLoc('bad', 'Di luar radius absen', namaCab + d + ' m dari lokasi (maks ' + lok.radius + ' m) · ' + accTxt +
+      (bebas ? ' · Absen Pulang tetap bisa dengan mengisi alasan.' : ''));
   }
 }
 
@@ -351,27 +365,50 @@ setInterval(() => {
 function has(jenis){ return state.today.some(r => r.jenis === jenis); }
 function hasIzin(){ return state.today.some(r => ['Sakit','Izin','Cuti','Dinas'].includes(r.jenis)); }
 
+// Cabang yang dipakai sekarang: cabang absen Masuk hari ini (jika sudah Masuk), atau pilihan di dropdown
+function curCab(){
+  const m = state.today.filter(r => r.jenis === 'Masuk')[0];
+  if (m && m.cabang) return m.cabang;
+  return $('cabSel').value || $('uCab').textContent;
+}
+function curLokasi(){ return state.lokasiList.filter(l => l.cabang === curCab())[0] || state.lokasi; }
+function curShifts(){ const l = curLokasi(); return (l && l.shifts) || []; }
+
+function renderCab(){
+  const sel = $('cabSel'), prev = sel.value || $('uCab').textContent;
+  sel.textContent = '';
+  state.lokasiList.forEach(l => { const o = document.createElement('option'); o.value = o.textContent = l.cabang; sel.appendChild(o); });
+  const names = state.lokasiList.map(l => l.cabang);
+  sel.value = names.indexOf(prev) >= 0 ? prev : (names.indexOf($('uCab').textContent) >= 0 ? $('uCab').textContent : (names[0] || ''));
+  $('cabBox').classList.toggle('hidden', !(state.lokasiList.length > 1 && !has('Masuk') && !hasIzin()));
+}
+$('cabSel').addEventListener('change', () => { renderShift(); renderLocation(); renderButtons(); });
+
 function renderShift(){
-  const sel = $('shiftSel'), prev = sel.value;
-  $('shiftBox').classList.toggle('hidden', !(state.shifts.length && !has('Masuk') && !hasIzin()));
+  const sel = $('shiftSel'), prev = sel.value, shifts = curShifts();
+  $('shiftBox').classList.toggle('hidden', !(shifts.length && !has('Masuk') && !hasIzin()));
   sel.textContent = '';
   const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '— Pilih shift —'; sel.appendChild(o0);
-  state.shifts.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); });
-  if (state.shifts.indexOf(prev) >= 0) sel.value = prev;
+  shifts.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; sel.appendChild(o); });
+  if (shifts.indexOf(prev) >= 0) sel.value = prev;
 }
 $('shiftSel').addEventListener('change', () => renderButtons());
 
 function renderButtons(){
   const ok = insideRadius() && !busy;
-  const shiftOk = !state.shifts.length || !!$('shiftSel').value;
+  const shiftOk = !curShifts().length || !!$('shiftSel').value;
   $('btnMasuk').disabled = !(ok && shiftOk && !has('Masuk') && !hasIzin());
-  $('btnPulang').disabled = !(ok && has('Masuk') && !has('Pulang') && !hasIzin());
+  const lokNow = curLokasi();
+  const pulangBebas = !!(lokNow && lokNow.pulangBebas);
+  const pulangOk = !busy && !!pos && (insideRadius() || pulangBebas);
+  $('btnPulang').disabled = !(pulangOk && has('Masuk') && !has('Pulang') && !hasIzin());
+  $('pulangBox').classList.toggle('hidden', !(pulangBebas && !!pos && !insideRadius() && has('Masuk') && !has('Pulang') && !hasIzin()));
   $('izinBtn').disabled = busy || state.today.length > 0;
 }
 
 function renderToday(){
   if (!state.today.length){ $('todayInfo').textContent = 'Belum ada catatan absensi hari ini.'; return; }
-  $('todayInfo').textContent = 'Hari ini: ' + state.today.map(r => r.jenis + (r.shift ? ' (' + r.shift + ')' : '') + ' ' + r.jam.slice(0,5)).join(' · ');
+  $('todayInfo').textContent = 'Hari ini: ' + state.today.map(r => r.jenis + (r.shift ? ' (' + r.shift + ')' : '') + ' ' + r.jam.slice(0,5) + (state.lokasiList.length > 1 && r.cabang ? ' @' + r.cabang : '')).join(' · ');
 }
 
 function currentPosition(){
@@ -473,6 +510,11 @@ function ambilFoto(jenis){
 }
 
 async function doAbsen(jenis){
+  let ket = '';
+  if (jenis === 'Pulang'){
+    ket = $('pulangKet').value.trim();
+    if (!insideRadius() && !ket){ toast('Isi alasan absen Pulang di luar lokasi.', 'err'); $('pulangKet').focus(); return; }
+  }
   busy = true; renderButtons();
   try {
     const foto = await ambilFoto(jenis);
@@ -482,8 +524,10 @@ async function doAbsen(jenis){
     pos = p; renderLocation();
     const res = await api({ action: 'absen', id: session.id, pin: session.pin, jenis,
       lat: p.lat, lng: p.lng, acc: p.acc, foto,
-      shift: jenis === 'Masuk' ? $('shiftSel').value : '' });
+      shift: jenis === 'Masuk' ? $('shiftSel').value : '',
+      cabang: jenis === 'Masuk' ? $('cabSel').value : '', keterangan: ket });
     toast(res.pesan, 'ok');
+    $('pulangKet').value = '';
     await refreshStatus();
     loadRiwayat();
   } catch (err) {
@@ -527,10 +571,10 @@ async function loadRiwayat(){
       const left = document.createElement('div');
       const t = document.createElement('div'); t.style.fontWeight = '600'; t.textContent = r.jenis + (r.shift ? ' (' + r.shift + ')' : '') + ' · ' + r.jam.slice(0,5);
       const s = document.createElement('div'); s.className = 'muted';
-      s.textContent = r.tanggal + (r.jarak !== '' ? ' · ' + r.jarak + ' m' : '') + (r.keterangan ? ' · ' + r.keterangan : '');
+      s.textContent = r.tanggal + (r.cabang ? ' · ' + r.cabang : '') + (r.jarak !== '' ? ' · ' + r.jarak + ' m' : '') + (r.keterangan ? ' · ' + r.keterangan : '');
       left.appendChild(t); left.appendChild(s);
       const b = document.createElement('span');
-      b.className = 'badge ' + (r.status === 'Tepat Waktu' ? 'good' : r.status === 'Terlambat' ? 'late' : r.status === 'Diajukan' ? 'info' : '');
+      b.className = 'badge ' + (r.status === 'Tepat Waktu' ? 'good' : r.status === 'Terlambat' ? 'late' : (r.status === 'Diajukan' || r.status.indexOf('Luar') >= 0) ? 'info' : '');
       b.textContent = r.status;
       li.appendChild(left); li.appendChild(b); ul.appendChild(li);
     });
